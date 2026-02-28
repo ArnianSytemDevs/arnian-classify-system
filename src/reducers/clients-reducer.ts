@@ -1,17 +1,36 @@
 import type { ChangeEvent } from "react";
 import type { SelectChangeEvent } from "@mui/material";
 import { v4 as uuidv4 } from "uuid";
-import type { ClientsForm } from "../types/forms";
+// Usamos tu tipo exportado desde ../types/collections
 import type { Clients } from "../types/collections";
+
+/* =======================================================
+    🔹 Tipado estricto del Formulario
+======================================================= */
+export type ClientsForm = Omit<
+  Clients,
+  | "id"
+  | "created"
+  | "updated"
+  | "is_deleted"
+  | "id_company"
+  | "id_status"
+  | "geo_address"
+  | "image"
+> & {
+  public_key: string;       // <-- ¡AQUÍ LO AGREGAMOS!
+  id_status: string | null;
+  image: (File | string)[]; 
+};
 
 /* =======================================================
     🔹 Tipos de acción
 ======================================================= */
 export type ClientsActions =
-  | { type: "set-client"; payload: { client: any } }
+  | { type: "set-client"; payload: { client: Partial<ClientsForm> } } // Removido 'any'
   | { type: "change-select"; payload: { e: SelectChangeEvent } }
   | { type: "change-textfield"; payload: { e: ChangeEvent<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement> } }
-  | { type: "add-files"; payload: { image: File[] | any } }
+  | { type: "add-files"; payload: { image: FileList | File[] } } // Removido 'any'
   | { type: "delete-file"; payload: { file: string } }
   | { type: "clear-state" }
   | { type: "clear-form" }
@@ -34,7 +53,6 @@ export const ClientsInitialState: ClientsState = {
     alias: "",
     field: "",
     rfc: "",
-    is_deleted: false,
     id_status: null,
     address: "",
     postal_code: 0,
@@ -60,6 +78,7 @@ export const ClientsReducer = (
         clientForm: {
           ...state.clientForm,
           ...action.payload.client,
+          // Mantenemos el public_key del payload, o dejamos el existente
           public_key: action.payload.client?.public_key || state.clientForm.public_key,
         },
       };
@@ -69,9 +88,10 @@ export const ClientsReducer = (
     ====================== */
     case "change-textfield": {
       const target = action.payload.e.target as HTMLInputElement;
-      const { id, value, type } = target;
+      const { id, value, type, checked } = target;
+
       const val =
-        type === "checkbox" ? target.checked :
+        type === "checkbox" ? checked :
         type === "number" ? Number(value || 0) :
         value;
 
@@ -121,10 +141,9 @@ export const ClientsReducer = (
         ...state,
         clientForm: {
           ...state.clientForm,
-          image: state.clientForm.image.filter((file: File | string) => {
-            if (file instanceof File) return file.name !== action.payload.file;
+          image: state.clientForm.image.filter((file) => {
             if (typeof file === "string") return file !== action.payload.file;
-            return true;
+            return file.name !== action.payload.file;
           }),
         },
       };
@@ -153,6 +172,9 @@ export const ClientsReducer = (
     /* ======================
         EDIT CLIENT
     ====================== */
+    /* ======================
+        EDIT CLIENT
+    ====================== */
     case "edit-client": {
       const firstClient = state.clientList[0];
       if (!firstClient) return state;
@@ -160,16 +182,20 @@ export const ClientsReducer = (
       return {
         ...state,
         clientForm: {
-          public_key: firstClient.public_key || state.clientForm.public_key,
-          name: firstClient.name || "",
-          alias: firstClient.alias || "",
-          field: firstClient.field || "",
-          rfc: firstClient.rfc || "",
-          is_deleted: false,
-          id_status: firstClient.id_status || null,
-          address: firstClient.address || "",
-          postal_code: Number(firstClient.postal_code || 0),
-          email: firstClient.email || "",
+          // 1. Inyectamos el public_key local que TypeScript exige
+          public_key: state.clientForm.public_key,
+          
+          // 2. Mapeamos los campos que vienen de la base de datos
+          name: firstClient.name,
+          alias: firstClient.alias,
+          field: firstClient.field,
+          rfc: firstClient.rfc,
+          address: firstClient.address,
+          postal_code: firstClient.postal_code,
+          email: firstClient.email,
+          id_status: firstClient.id_status,
+          
+          // 3. Mantenemos tu excelente validación de imágenes
           image: Array.isArray(firstClient.image)
             ? firstClient.image
             : firstClient.image
@@ -183,7 +209,13 @@ export const ClientsReducer = (
         CLEAR STATE / FORM
     ====================== */
     case "clear-state":
-      return { ...ClientsInitialState };
+      return {
+        ...ClientsInitialState,
+        clientForm: {
+          ...ClientsInitialState.clientForm,
+          public_key: uuidv4(),
+        },
+      };
 
     case "clear-form":
       return {

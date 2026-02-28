@@ -1,179 +1,202 @@
-import type { Measurement, Product, Supplier } from "../types/collections"
+import type { Measurement, Product, Supplier } from "../types/collections";
 import type { SelectChangeEvent } from "@mui/material";
 import type { ChangeEvent } from "react";
-import { v4 as uuidv4 } from 'uuid'
-import type { ProductForm } from "../types/forms";
+import { v4 as uuidv4 } from "uuid";
+
+// 1. Tipamos estrictamente el formulario.
+// Usamos Omit para no pedir campos generados por DB como id, created, etc.
+// Agregamos los nuevos campos vitales para el versionado.
+export type ProductForm = Omit<
+    Product, 
+    | 'id' 
+    | 'created' 
+    | 'updated' 
+    | 'is_deleted' 
+    | 'is_reviewed' 
+    | 'is_classify' 
+    | 'id_company' 
+    | 'id_status'
+    | 'files'         // Ignoramos el original
+    | 'id_supplier'   // Ignoramos el original
+> & {
+    color?: string;
+    id_supplier: Supplier | string | null; // Lo sobrescribimos
+    files: (File | string)[];              // Lo sobrescribimos
+};
 
 export type ProductsActions =
-{ type: 'set-product', payload:{ product:any } } |
-{ type: 'change-autocomplete-entry', payload: { field: keyof any; value: number } } |
-{ type: 'change-select' , payload:{ e: SelectChangeEvent } } |
-{ type: 'change-textfield', payload: {e : ChangeEvent<HTMLInputElement| HTMLTextAreaElement | HTMLSelectElement > } } | 
-{ type: 'add-files', payload:{ files:any } } | 
-{ type: 'delete-file', payload:{ file:any } } | 
-{ type: 'clear-state' } |
-{ type: 'clear-form' } | 
-{ type: 'change-box', payload:{ product:Product,status:boolean } } | 
-{ type: 'edit-product', payload: { suppliers:Supplier[], measurement:Measurement[] } }
+    | { type: "set-product"; payload: { product: ProductForm } }
+    | { type: "change-autocomplete-entry"; payload: { field: keyof ProductForm; value: any } }
+    | { type: "change-select"; payload: { e: SelectChangeEvent } }
+    | { type: "change-textfield"; payload: { e: ChangeEvent<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement> } }
+    | { type: "add-files"; payload: { files: FileList | File[] } }
+    | { type: "delete-file"; payload: { fileName: string } }
+    | { type: "clear-state" }
+    | { type: "clear-form" }
+    | { type: "change-box"; payload: { product: Product; status: boolean } }
+    | { type: "edit-product"; payload: { suppliers: Supplier[]; measurements: Measurement[] } }
+    // NUEVA ACCIÓN: Para cargar datos al editar, generando nueva versión
+    | { type: "prepare-new-version"; payload: { productToEdit: Product } };
 
 export type ProductState = {
-    productList: Product[]
-    productForm: ProductForm
-}
+    productList: Product[]; // Los seleccionados en la UI
+    productForm: ProductForm;
+};
 
-export const ProductInitialState : ProductState = {
-    productList:[],
-    productForm:{
-        public_key:`${uuidv4()}`,
-        name:'',
-        alias:'',
-        code:'',
-        part_number:'',
-        description:'',
-        traduction:'',
-        model:'',
-        brand:'',
-        serial_number:'',
-        id_measurement:'',
-        unit_price:0,
-        color:'',
-        weight:0,
-        id_supplier:null,
-        files:[],
+export const ProductInitialState: ProductState = {
+    productList: [],
+    productForm: {
+        public_key: uuidv4(),
+        product_group_id: uuidv4(), // NUEVO: Se crea un grupo nuevo por defecto
+        version: 1,                 // NUEVO: Por defecto es versión 1
+        is_active: true,            // NUEVO: Al crearse, es la vigente
+        name: "",
+        alias: "",
+        code: "",
+        part_number: "",
+        description: "",
+        traduction: "",
+        model: "",
+        brand: "",
+        serial_number: "",
+        id_measurement: "",
+        unit_price: 0,
+        color: "",
+        weight: 0,
+        id_supplier: "",
+        files: [],
     },
-}
+};
 
 export const ProductReducer = (
-    state: ProductState = ProductInitialState,
-    action: ProductsActions
-    ): ProductState => {
+  state: ProductState = ProductInitialState,
+  action: ProductsActions
+): ProductState => {
+  switch (action.type) {
+    case "set-product":
+      return { ...state, productForm: action.payload.product };
 
-    if (action.type === "set-product") {
-        return {
-        ...state,
-        productForm: action.payload.product,
-        };
-    }
-
-    else if (action.type === "change-autocomplete-entry") {
-        const { field, value } = action.payload;
-        return {
+    case "change-autocomplete-entry":
+      return {
         ...state,
         productForm: {
-            ...state.productForm,
-            [field]: value, // guarda el objeto completo (supplier/client)
+          ...state.productForm,
+          [action.payload.field]: action.payload.value,
         },
-        };
-    }
+      };
 
-    else if (action.type === "change-select") {
-        const { name, value } = action.payload.e.target;
-        return {
+    case "change-select":
+      return {
         ...state,
         productForm: {
-            ...state.productForm,
-            [name]: value,
+          ...state.productForm,
+          [action.payload.e.target.name]: action.payload.e.target.value,
         },
-        };
-    }
+      };
 
-    else if (action.type === "change-textfield") {
-        const target = action.payload.e.target as HTMLInputElement;
-        const { id, value, type } = target;
-        return {
+    case "change-textfield": {
+      const target = action.payload.e.target as HTMLInputElement;
+      const { id, value, type, checked } = target;
+      return {
         ...state,
         productForm: {
-            ...state.productForm,
-            [id]:
-            type === "checkbox"
-                ? target.checked
-                : type === "number"
-                ? Number(value)
-                : value,
+          ...state.productForm,
+          [id]: type === "checkbox" ? checked : type === "number" ? Number(value) : value,
         },
-        };
+      };
     }
 
-    else if (action.type === "add-files") {
-        return {
+    case "add-files":
+      return {
         ...state,
         productForm: {
-            ...state.productForm,
-            files: [
-            ...state.productForm.files,
-            ...Array.from(action.payload.files), // agrega múltiples archivos
-            ],
+          ...state.productForm,
+          files: [...state.productForm.files, ...Array.from(action.payload.files)],
         },
-        };
-    }
+      };
 
-    else if (action.type === "delete-file") {
-        return {
+    case "delete-file":
+      return {
         ...state,
         productForm: {
-            ...state.productForm,
-            files: state.productForm.files.filter(
-            (file: File) => file.name !== action.payload.file
-            ),
+          ...state.productForm,
+          files: state.productForm.files.filter((file) => {
+            // Manejamos si es File (nueva carga) o string (URL de PocketBase existente)
+            if (typeof file === 'string') return file !== action.payload.fileName;
+            return file.name !== action.payload.fileName;
+          }),
         },
-        };
-    }
+      };
 
-    else if (action.type === "clear-state") {
-        return { ...ProductInitialState };
-    }
+    case "clear-state":
+      // Importante generar nuevos UUIDs al limpiar para evitar colisiones
+      return {
+        ...ProductInitialState,
+        productForm: {
+          ...ProductInitialState.productForm,
+          public_key: uuidv4(),
+          product_group_id: uuidv4(),
+        },
+      };
 
-    else if (action.type === "clear-form") {
-        return {
-        ...state,
-        productForm: ProductInitialState.productForm,
-        };
-    }
-
-    else if (action.type === "change-box") {
-        if (action.payload.status === true) {
-        return {
-            ...state,
-            productList: [...state.productList, action.payload.product],
-        };
-        }
-        return {
-        ...state,
-        productList: state.productList.filter(
-            (prod: Product) => prod.id !== action.payload.product.id
-        ),
-        };
-    }
-
-    else if (action.type === "edit-product") {
-        const firstProduct = state.productList[0];
-        return {
+    case "clear-form":
+      return {
         ...state,
         productForm: {
-            public_key: firstProduct.public_key,
-            name: firstProduct.name,
-            color:"",
-            traduction:firstProduct.traduction,
-            alias: firstProduct.alias,
-            code: firstProduct.code,
-            part_number: firstProduct.part_number,
-            description: firstProduct.description,
-            model: firstProduct.model,
-            brand: firstProduct.brand,
-            unit_price: firstProduct.unit_price, // corregido: antes decía unit_ptice
-            serial_number: firstProduct.serial_number,
-            id_measurement: action.payload.measurement.find(
-            (ms) => ms.id === firstProduct.id_measurement
-            )?.id,
-            weight: firstProduct.weight,
-            id_supplier: action.payload.suppliers.find(
-            (st) => st.id === firstProduct.id_supplier
-            ),
-            files: firstProduct.files,
+          ...ProductInitialState.productForm,
+          public_key: uuidv4(),
+          product_group_id: uuidv4(),
         },
+      };
+
+    case "change-box":
+      if (action.payload.status) {
+        return {
+          ...state,
+          productList: [...state.productList, action.payload.product],
         };
+      }
+      return {
+        ...state,
+        productList: state.productList.filter((prod) => prod.id !== action.payload.product.id),
+      };
+
+    case "edit-product": {
+      const firstProduct = state.productList[0];
+      if (!firstProduct) return state;
+
+      return {
+        ...state,
+        productForm: {
+          ...firstProduct, // Trae todos los datos
+          id_measurement: action.payload.measurements.find((ms) => ms.id === firstProduct.id_measurement)?.id || "",
+          id_supplier: action.payload.suppliers.find((st) => st.id === firstProduct.id_supplier) || null,
+        },
+      };
     }
 
-    // Default (si no coincide ningún caso)
-    return state;
-    };
+    // NUEVA ACCIÓN VITAL: Prepara el formulario para guardar una nueva versión
+    case "prepare-new-version": {
+      const { productToEdit } = action.payload;
+      return {
+        ...state,
+        productForm: {
+          ...productToEdit,
+          // Conservamos el grupo
+          product_group_id: productToEdit.product_group_id,
+          // Aumentamos la versión
+          version: productToEdit.version + 1,
+          // La nueva versión será la activa
+          is_active: true,
+          // Generamos un nuevo public_key
+          public_key: uuidv4(),
+          // Limpiamos los IDs de PocketBase para forzar la creación de un nuevo registro
+          // (Al mandar a guardar, no debes enviar el 'id' viejo)
+        } as unknown as ProductForm,
+      };
+    }
+
+    default:
+      return state;
+  }
+};
